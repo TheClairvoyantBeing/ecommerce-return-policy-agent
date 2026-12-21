@@ -1,4 +1,4 @@
-﻿# Evion Agent Capstone
+﻿# E-Commerce Return Policy Agent
 
 ## E-Commerce Return & Refund Decision Agent
 
@@ -7,9 +7,9 @@
 **Orchestration pattern:** Gatekeeper / policy-routing LangGraph
 **LLM provider:** Google Gemini `gemini-2.5-flash` or local Ollama `qwen3:4b` (default)
 
-**GitHub:** [TheClairvoyantBeing/evion-agent-capstone](https://github.com/TheClairvoyantBeing/evion-agent-capstone)
+**GitHub:** [TheClairvoyantBeing/ecommerce-return-policy-agent](https://github.com/TheClairvoyantBeing/ecommerce-return-policy-agent)
 
-> **Recommended repository rename:** `ecommerce-return-policy-agent` (planned to align with the project domain and drop the generic `"capstone"` slug; folder and remote remain unchanged pending manual GitHub rename).
+> Formerly `evion-agent-capstone`; renamed to `ecommerce-return-policy-agent` to reflect the project domain.
 
 The app accepts a natural-language return request via a chat interface. The
 configured LLM extracts the order ID and item condition; the graph reads the
@@ -241,10 +241,12 @@ Case results
   TC-15: decision=1 reason=1 db=1 steps=3
 ```
 
-| Suite | Cases | Passed | Failed | Notes |
-| :--- | :---: | :---: | :---: | :--- |
-| `pytest` unit tests | 23 | 23 | 0 | All policy, persistence, graph reliability, and Langfuse tests |
-| `eval/run_eval.py` harness | 15 | 15 | 0 | 100% decision · reason code · DB state · recursion limit |
+| Suite | Scope | Cases | Passed | Accuracy / Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| `tests.test_graph_reliability` | Offline graph, decoding, extraction & Langfuse contracts | 15 | 15 | 100% pass (no live LLM keys required) |
+| `pytest` full suite | Policy, persistence, graph reliability, and Langfuse tests | 23 | 23 | 100% pass after fixes |
+| `eval/run_eval.py` harness | 14 synthetic USD fixtures + missing-order edge case | 15 | 15 | 100.0% decision · reason code · DB state · recursion limit |
+| `databasesample.com` CC0 fixture | Real clothing-return reason codes (`DS-0001`–`DS-0150`) | 150 | — | Interactive app dataset (manual/live LLM smoke tested) |
 
 ## Troubleshooting — issues encountered during development
 
@@ -472,8 +474,12 @@ data/databasesample/             Raw source CSVs (git-ignored, re-downloadable)
 data/import_olist.py             Legacy Olist importer (kept for reference)
 data/olist_sample.json           Legacy Olist 10-sample (kept for reference)
 src/app.py                       Streamlit chat interface
-src/agent/graph.py               LangGraph policy-routing agent
-src/agent/mcp_server.py          Local FastMCP policy and ticket tools
+src/agent/graph.py               Facade re-exporting the agent public API
+src/agent/build.py               Graph compilation and bounded runner
+src/agent/extract.py             LLM structured extraction and validation
+src/agent/nodes.py               State schema, audit persistence, and nodes
+src/agent/decode.py              Order ID allowlist and bounded MCP decoding
+src/agent/mcp_server.py          Local FastMCP PolicyInput tools and tickets
 src/config.py                    Settings and LLM provider factory
 src/prompts.py                   Extraction prompt and response templates
 eval/run_eval.py                 Deterministic evaluation harness
