@@ -155,7 +155,9 @@ def make_graph_nodes(
             )
         return _increment(state, order_record=row)
 
-    async def _call_policy_tool(payload: dict[str, Any], fallback_code: str, fallback_msg: str) -> dict[str, Any]:
+    async def _call_policy_tool(
+        payload: dict[str, Any], fallback_code: str, fallback_msg: str
+    ) -> dict[str, Any]:
         try:
             result = await _ainvoke_tool(verify_policy, payload)
             policy_result = _tool_payload(result)

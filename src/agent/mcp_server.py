@@ -8,7 +8,7 @@ import sqlite3
 import uuid
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -268,7 +268,7 @@ def log_ticket_decision(
                     final_refund_amount = float(order_amount)
 
         ticket_id = str(uuid.uuid4())
-        created_at = datetime.now(timezone.utc).isoformat()
+        created_at = datetime.now(UTC).isoformat()
         connection.execute(
             """
             INSERT INTO refund_tickets (

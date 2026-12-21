@@ -58,20 +58,38 @@ CREATE TABLE IF NOT EXISTS refund_tickets (
 # ── synthetic hand-authored USD orders ───────────────────────────────────────
 # ORD-9999 is intentionally absent (missing-order evaluation case).
 SEED_ORDERS: tuple[tuple, ...] = (
-    ("ORD-1001", "CUST-1001", "Classic Cotton T-Shirt",  "apparel",          45.00,  "2026-12-01", "delivered",        0),
-    ("ORD-1002", "CUST-1002", "Wireless Headphones",     "electronics",     149.99,  "2026-11-27", "delivered",        1),
-    ("ORD-1003", "CUST-1003", "Smart Speaker",           "electronics",     120.00,  "2026-11-26", "delivered",        0),
-    ("ORD-1004", "CUST-1004", "Ceramic Dinner Set",      "home_goods",      200.00,  "2026-11-11", "delivered",        2),
-    ("ORD-1005", "CUST-1005", "Table Lamp",              "home_goods",       85.00,  "2026-11-10", "delivered",        0),
-    ("ORD-1006", "CUST-1006", "Bluetooth Speaker",       "electronics",     200.01,  "2026-12-08", "delivered",        0),
-    ("ORD-1007", "CUST-1007", "Fresh Fruit Box",         "perishable",       32.50,  "2026-12-10", "delivered",        0),
-    ("ORD-1008", "CUST-1008", "Clearance Jacket",        "final_sale",       25.00,  "2026-12-09", "delivered",        0),
-    ("ORD-1009", "CUST-1009", "Digital Gift Card",       "digital_gift_card",50.00,  "2026-12-10", "delivered",        0),
-    ("ORD-1010", "CUST-1010", "Cooking Guide",           "books",            19.99,  None,         "shipped",          0),
-    ("ORD-1011", "CUST-1011", "Running Shorts",          "apparel",          60.00,  "2026-12-05", "already_refunded", 1),
-    ("ORD-1012", "CUST-1012", "Laptop",                  "electronics",     110.00,  "2026-12-06", "delivered",        0),
-    ("ORD-1013", "CUST-1013", "Bookshelf",               "home_goods",       75.00,  "2026-12-04", "delivered",        0),
-    ("ORD-1014", "CUST-1014", "Wool Sweater",            "apparel",          40.00,  "2026-12-07", "delivered",        3),
+    (
+        'ORD-1001', 'CUST-1001', 'Classic Cotton T-Shirt', 'apparel',
+        45.0, '2026-12-01', 'delivered', 0,
+    ),
+    (
+        'ORD-1002', 'CUST-1002', 'Wireless Headphones', 'electronics',
+        149.99, '2026-11-27', 'delivered', 1,
+    ),
+    ('ORD-1003', 'CUST-1003', 'Smart Speaker', 'electronics', 120.0, '2026-11-26', 'delivered', 0),
+    (
+        'ORD-1004', 'CUST-1004', 'Ceramic Dinner Set', 'home_goods',
+        200.0, '2026-11-11', 'delivered', 2,
+    ),
+    ('ORD-1005', 'CUST-1005', 'Table Lamp', 'home_goods', 85.0, '2026-11-10', 'delivered', 0),
+    (
+        'ORD-1006', 'CUST-1006', 'Bluetooth Speaker', 'electronics',
+        200.01, '2026-12-08', 'delivered', 0,
+    ),
+    ('ORD-1007', 'CUST-1007', 'Fresh Fruit Box', 'perishable', 32.5, '2026-12-10', 'delivered', 0),
+    ('ORD-1008', 'CUST-1008', 'Clearance Jacket', 'final_sale', 25.0, '2026-12-09', 'delivered', 0),
+    (
+        'ORD-1009', 'CUST-1009', 'Digital Gift Card', 'digital_gift_card',
+        50.0, '2026-12-10', 'delivered', 0,
+    ),
+    ('ORD-1010', 'CUST-1010', 'Cooking Guide', 'books', 19.99, None, 'shipped', 0),
+    (
+        'ORD-1011', 'CUST-1011', 'Running Shorts', 'apparel',
+        60.0, '2026-12-05', 'already_refunded', 1,
+    ),
+    ('ORD-1012', 'CUST-1012', 'Laptop', 'electronics', 110.0, '2026-12-06', 'delivered', 0),
+    ('ORD-1013', 'CUST-1013', 'Bookshelf', 'home_goods', 75.0, '2026-12-04', 'delivered', 0),
+    ('ORD-1014', 'CUST-1014', 'Wool Sweater', 'apparel', 40.0, '2026-12-07', 'delivered', 3),
 )
 
 
@@ -163,7 +181,9 @@ def seed_database(
         ``"all"``                      — both combined.
     """
     if dataset not in ("databasesample", "synthetic", "all"):
-        raise ValueError(f"dataset must be 'databasesample', 'synthetic', or 'all', got {dataset!r}")
+        raise ValueError(
+            f"dataset must be 'databasesample', 'synthetic', or 'all', got {dataset!r}"
+        )
 
     path = initialize_database(db_path)
     with closing(sqlite3.connect(path)) as conn, conn:
@@ -214,8 +234,7 @@ def seed_database(
                     )
                     """,
                     olist_orders,
-                ),
-                ds_orders,
+                )
             
 
     return path

@@ -12,8 +12,8 @@ from src.agent.build import (
     run_return_request,
 )
 from src.agent.decode import (
-    MAX_DECODE_DEPTH,
     _ORDER_ID_PATTERN,
+    MAX_DECODE_DEPTH,
     _decode_result,
     _find_tool,
     _first_order_row,
@@ -26,12 +26,12 @@ from src.agent.extract import (
     OllamaRequestError,
     RequestExtractionError,
     _validate_extracted_request,
-    aextract_return_request as _aextract_impl,
 )
+from src.agent.extract import aextract_return_request as _aextract_impl
 from src.agent.nodes import (
+    _ORDER_FIELDS,
     DecisionAuditError,
     ReturnAgentState,
-    _ORDER_FIELDS,
     _ainvoke_tool,
     _days_since_delivery,
     _fail_closed,

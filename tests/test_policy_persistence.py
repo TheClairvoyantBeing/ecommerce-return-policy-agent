@@ -13,8 +13,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from data.seed_db import SEED_ORDERS, seed_database
-from src.agent import mcp_server
+from data.seed_db import SEED_ORDERS, seed_database  # noqa: E402
+from src.agent import mcp_server  # noqa: E402
 
 POLICY_CASES = (
     (True, "delivered", "apparel", 45.00, 10, "unopened", 0, "ELIGIBLE_STANDARD_RETURN"),
@@ -28,8 +28,14 @@ POLICY_CASES = (
     (True, "delivered", "digital_gift_card", 50.00, 1, "unopened", 0, "NON_RETURNABLE_CATEGORY"),
     (True, "shipped", "books", 19.99, None, "unopened", 0, "INVALID_ORDER_STATUS"),
     (True, "already_refunded", "apparel", 60.00, 6, "unopened", 1, "INVALID_ORDER_STATUS"),
-    (True, "delivered", "electronics", 110.00, 5, "opened_used", 0, "CONDITION_REQUIRES_INSPECTION"),
-    (True, "delivered", "home_goods", 75.00, 7, "missing_parts", 0, "CONDITION_REQUIRES_INSPECTION"),
+    (
+        True, "delivered", "electronics", 110.00, 5,
+        "opened_used", 0, "CONDITION_REQUIRES_INSPECTION",
+    ),
+    (
+        True, "delivered", "home_goods", 75.00, 7,
+        "missing_parts", 0, "CONDITION_REQUIRES_INSPECTION",
+    ),
     (True, "delivered", "apparel", 40.00, 4, "unopened", 3, "HIGH_RETURN_FREQUENCY_RISK"),
     (False, None, None, None, None, "damaged_in_transit", None, "ORDER_NOT_FOUND"),
 )

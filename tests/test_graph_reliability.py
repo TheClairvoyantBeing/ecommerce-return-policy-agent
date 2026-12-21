@@ -66,7 +66,9 @@ class GraphReliabilityTests(IsolatedAsyncioTestCase):
             graph._decode_result(nested)
         self.assertIsNone(graph._first_order_row(nested))
 
-    async def test_natural_language_extraction_uses_configured_ollama_and_validates_fields(self) -> None:
+    async def test_natural_language_extraction_uses_configured_ollama_and_validates_fields(
+        self,
+    ) -> None:
         settings = type(
             "Settings",
             (),
@@ -312,7 +314,9 @@ class GraphReliabilityTests(IsolatedAsyncioTestCase):
             [("get_client",), ("callback", "pk-test", None)],
         )
 
-    def test_langfuse_legacy_host_alias_sets_sdk_base_url_without_overriding_explicit_base(self) -> None:
+    def test_langfuse_legacy_host_alias_sets_sdk_base_url_without_overriding_explicit_base(
+        self,
+    ) -> None:
         legacy_settings = SimpleNamespace(
             langfuse_public_key="pk-test",
             langfuse_secret_key="sk-test",

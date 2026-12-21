@@ -17,8 +17,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 load_dotenv(PROJECT_ROOT / ".env")
 
-from data.seed_db import seed_database, resolve_db_path
-from src.agent.graph import (
+from data.seed_db import resolve_db_path, seed_database  # noqa: E402
+from src.agent.graph import (  # noqa: E402
     DecisionAuditError,
     ExtractionValidationError,
     OllamaRequestError,
@@ -26,7 +26,7 @@ from src.agent.graph import (
     extract_return_request,
     invoke_return_request,
 )
-from src.config import get_settings
+from src.config import get_settings  # noqa: E402
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Constants
@@ -300,7 +300,8 @@ def _render_sidebar(settings) -> None:
                 "| Digital gift card | ✗ |\n\n"
                 "**Value cap:** > $200 → escalate  \n"
                 "**Frequency:** ≥ 3 returns in 90 days → escalate  \n"
-                "**Auto-approve conditions:** Unopened · Defective · Wrong item · Damaged in transit"
+                "**Auto-approve conditions:** Unopened · Defective · Wrong item · "
+                "Damaged in transit"
             )
 
         if settings.langfuse_public_key and settings.langfuse_secret_key:
@@ -480,7 +481,8 @@ def main() -> None:
         except ExtractionValidationError as e:
             _emit_error(assistant_msg_id, f"Could not extract a valid request: {e}",
                 "Include a recognisable order ID (e.g. `DS-0001`) and a condition: "
-                "unopened · defective · wrong item · damaged in transit · opened/used · missing parts.")
+                "unopened · defective · wrong item · damaged in transit · opened/used · "
+                "missing parts.")
         except RequestExtractionError as e:
             _emit_error(assistant_msg_id, f"Extraction failed: {e}",
                 "Review the request text and LLM configuration, then retry.")

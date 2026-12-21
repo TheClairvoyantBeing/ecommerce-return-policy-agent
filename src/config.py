@@ -146,4 +146,10 @@ def create_langfuse_callback(
     return CallbackHandler(public_key=settings.langfuse_public_key)
 
 
-__all__ = ["PROJECT_ROOT", "Settings", "build_chat_model", "create_langfuse_callback", "get_settings"]
+__all__ = [
+    "PROJECT_ROOT",
+    "Settings",
+    "build_chat_model",
+    "create_langfuse_callback",
+    "get_settings",
+]

@@ -8,13 +8,15 @@ POLICY_INSTRUCTIONS = (
     "controls the approval/escalation route."
 )
 
-REQUEST_EXTRACTION_PROMPT = """You are a data-extraction tool. Your only job is to parse a customer return request and output a single JSON object.
+REQUEST_EXTRACTION_PROMPT = """You are a data-extraction tool. Your only job is to parse a customer
+return request and output a single JSON object.
 
 Output ONLY a raw JSON object — no markdown fences, no explanation, no extra text.
 
 The JSON object must have exactly these two string keys:
   "order_id"       — the order identifier (e.g. DS-0001, ORD-1004). Empty string if not found.
-  "item_condition" — one of: unopened, defective, wrong_item, damaged_in_transit, opened_used, missing_parts. Empty string if not found.
+  "item_condition" — one of: unopened, defective, wrong_item, damaged_in_transit,
+                     opened_used, missing_parts. Empty string if not found.
 
 Example output:
 {"order_id": "DS-0001", "item_condition": "damaged_in_transit"}

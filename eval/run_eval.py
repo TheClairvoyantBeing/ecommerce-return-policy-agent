@@ -17,9 +17,9 @@ import json
 import os
 import sqlite3
 import sys
+from collections.abc import MutableMapping
 from pathlib import Path
-from typing import Any, MutableMapping
-
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATASET = Path(__file__).with_name("dataset.json")
@@ -305,6 +305,7 @@ def run(args: argparse.Namespace) -> int:
 
     import asyncio
     import sys as _sys
+
     from src.agent.graph import ainvoke_return_request
 
     # Force selector event loop on Windows — ProactorEventLoop breaks MCP stdio
@@ -443,7 +444,7 @@ if __name__ == "__main__":
         raise SystemExit(run(parse_args()))
     except IntegrationPendingError as exc:
         print(f"{exc}\nIntegration pending; no evaluation cases were run.", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"Evaluation failed: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc
