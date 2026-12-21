@@ -19,6 +19,7 @@ from src.prompts import (
     REQUEST_EXTRACTION_PROMPT,
 )
 
+MAX_DECODE_DEPTH = 8
 RECURSION_LIMIT = 6
 ALLOWED_ITEM_CONDITIONS = frozenset(
     {
@@ -230,12 +231,21 @@ def extract_return_request(
     )
 
 
-def _sql_literal(value: str) -> str:
-    """Escape a SQL string literal before placing it in the read-only MCP query."""
-    return "'" + value.replace("'", "''") + "'"
+def _validate_order_id(value: str) -> str:
+    """Validate an order ID against the strict allowlist pattern before querying."""
+    if not isinstance(value, str):
+        raise ValueError("order_id must be a string")
+    candidate = value.strip()
+    if not _ORDER_ID_PATTERN.fullmatch(candidate):
+        raise ValueError(
+            "order_id must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        )
+    return candidate
 
 
-def _decode_result(value: Any) -> Any:
+def _decode_result(value: Any, *, max_depth: int = MAX_DECODE_DEPTH) -> Any:
+    if max_depth < 0:
+        raise ValueError("Maximum nesting depth exceeded while decoding MCP result.")
     if isinstance(value, str):
         try:
             return json.loads(value)
@@ -246,31 +256,38 @@ def _decode_result(value: Any) -> Any:
             except (ValueError, SyntaxError):
                 return value
     if isinstance(value, list):
-        decoded = [_decode_result(item) for item in value]
+        decoded = [_decode_result(item, max_depth=max_depth - 1) for item in value]
         if len(decoded) == 1 and isinstance(decoded[0], (dict, list)):
             return decoded[0]
         return decoded
     if isinstance(value, dict):
         if "text" in value and len(value) <= 3:
-            return _decode_result(value["text"])
+            return _decode_result(value["text"], max_depth=max_depth - 1)
         for key in ("rows", "result", "data", "content"):
             if key in value and len(value) <= 4:
-                return _decode_result(value[key])
+                return _decode_result(value[key], max_depth=max_depth - 1)
     return value
 
 
-def _first_order_row(value: Any) -> dict[str, Any] | None:
-    decoded = _decode_result(value)
+def _first_order_row(
+    value: Any, *, max_depth: int = MAX_DECODE_DEPTH
+) -> dict[str, Any] | None:
+    if max_depth < 0:
+        return None
+    try:
+        decoded = _decode_result(value, max_depth=max_depth)
+    except ValueError:
+        return None
     if isinstance(decoded, dict):
         if "order_id" in decoded:
             return decoded
         for key in ("rows", "result", "data"):
             candidate = decoded.get(key)
             if candidate is not None:
-                return _first_order_row(candidate)
+                return _first_order_row(candidate, max_depth=max_depth - 1)
     elif isinstance(decoded, list):
         for item in decoded:
-            row = _first_order_row(item)
+            row = _first_order_row(item, max_depth=max_depth - 1)
             if row is not None:
                 return row
     return None
@@ -407,15 +424,26 @@ async def _build_compiled_graph() -> tuple[Any, Any]:
     log_decision = _find_tool(allowed_tools, "log_ticket_decision")
 
     async def parse_and_fetch_order(state: ReturnAgentState) -> dict[str, Any]:
-        order_id = state["order_id"].strip()
-        if not order_id:
+        raw_order_id = state["order_id"].strip()
+        if not raw_order_id:
             return _increment(state, order_record=None)
+        try:
+            order_id = _validate_order_id(raw_order_id)
+        except ValueError:
+            return _increment(
+                state,
+                order_record=None,
+                policy_result=_fail_closed(
+                    "INVALID_ORDER_STATUS",
+                    "Order ID failed strict allowlist validation.",
+                ),
+            )
+        # mcp-server-sqlite's read_query tool accepts SQL text rather than bind
+        # params; order_id is strictly allowlisted to ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$.
         query = (
             "SELECT "
             + ", ".join(_ORDER_FIELDS)
-            + " FROM orders WHERE order_id = "
-            + _sql_literal(order_id)
-            + " LIMIT 1;"
+            + f" FROM orders WHERE order_id = '{order_id}' LIMIT 1;"
         )
         try:
             result = await _ainvoke_tool(read_query, {"query": query})
@@ -704,6 +732,7 @@ __all__ = [
     "ALLOWED_ITEM_CONDITIONS",
     "DecisionAuditError",
     "ExtractionValidationError",
+    "MAX_DECODE_DEPTH",
     "OllamaRequestError",
     "RECURSION_LIMIT",
     "RequestExtractionError",

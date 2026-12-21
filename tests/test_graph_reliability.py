@@ -52,6 +52,20 @@ class GraphReliabilityTests(IsolatedAsyncioTestCase):
             {"order_id": "ORD-1004", "category": "home_goods"},
         )
 
+    def test_validate_order_id_enforces_strict_allowlist(self) -> None:
+        self.assertEqual(graph._validate_order_id(" ORD-1001 "), "ORD-1001")
+        for bad in ("", "ORD-1' OR '1'='1", "ORD; DROP TABLE orders;", "../etc"):
+            with self.assertRaises(ValueError):
+                graph._validate_order_id(bad)
+
+    def test_decode_and_first_order_row_bound_recursion_depth(self) -> None:
+        nested: dict[str, object] = {"order_id": "ORD-9999"}
+        for _ in range(20):
+            nested = {"data": nested}
+        with self.assertRaises(ValueError):
+            graph._decode_result(nested)
+        self.assertIsNone(graph._first_order_row(nested))
+
     async def test_natural_language_extraction_uses_configured_ollama_and_validates_fields(self) -> None:
         settings = type(
             "Settings",

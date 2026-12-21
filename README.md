@@ -9,6 +9,8 @@
 
 **GitHub:** [TheClairvoyantBeing/evion-agent-capstone](https://github.com/TheClairvoyantBeing/evion-agent-capstone)
 
+> **Recommended repository rename:** `ecommerce-return-policy-agent` (planned to align with the project domain and drop the generic `"capstone"` slug; folder and remote remain unchanged pending manual GitHub rename).
+
 The app accepts a natural-language return request via a chat interface. The
 configured LLM extracts the order ID and item condition; the graph reads the
 order from SQLite through `mcp-server-sqlite`, applies deterministic policy
