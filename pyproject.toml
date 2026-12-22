@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 # Recommended repository slug: ecommerce-return-policy-agent
 [project]
 name = "ecommerce-return-agent"
-version = "0.1.0"
+version = "0.2.0"
 description = "A local-first LangGraph gatekeeper for e-commerce return requests."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -46,6 +46,13 @@ strict = false
 warn_unused_ignores = true
 ignore_missing_imports = true
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["src.agent.decode", "src.agent.mcp_server"]
+strict = true
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "eval"]

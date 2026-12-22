@@ -292,110 +292,72 @@ def verify_db(
     )
 
 
-def run(args: argparse.Namespace) -> int:
-    dataset = load_dataset(args.dataset)
-    cases = dataset["eval_cases"]
-    db_path = args.db_path.resolve()
-    # Keep the graph's MCP server pointed at the same database we reset/check.
-    os.environ["SQLITE_DB_PATH"] = str(db_path)
-    # Do not destroy/rebuild fixtures unless the graph can actually be invoked.
-    load_invoker()  # validate the graph API is present before resetting DB
-    client, callback_handler_factory = maybe_create_langfuse(args)
-    reset_database(db_path, cases)
+_EVAL_ERRORS = (OSError, RuntimeError, ValueError, TypeError, TimeoutError, sqlite3.Error)
 
-    import asyncio
-    import sys as _sys
 
-    from src.agent.graph import ainvoke_return_request
+async def _evaluate_single_case(
+    case: dict[str, Any],
+    *,
+    invoker: Any,
+    reference_date: str,
+    db_path: Path,
+    client: Any | None,
+    callback_handler_factory: Any | None,
+) -> dict[str, Any]:
+    callback_handler = (
+        create_case_callback(callback_handler_factory, case["eval_case_id"])
+        if callback_handler_factory is not None
+        else None
+    )
+    order = case.get("order")
+    order_id = order["order_id"] if order else case["order_id"]
+    config: dict[str, Any] = {"metadata": {"eval_case_id": case["eval_case_id"]}}
+    if callback_handler is not None:
+        config["callbacks"] = [callback_handler]
+    try:
+        actual_state = await invoker(
+            order_id, case["item_condition"], reference_date=reference_date,
+            session_id=case["eval_case_id"], config=config,
+        )
+        actual_decision, actual_reason, step_count = extract_result(actual_state)
+    except _EVAL_ERRORS as exc:
+        print(f"{case['eval_case_id']}: failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        actual_decision, actual_reason, step_count = None, None, None
 
-    # Force selector event loop on Windows — ProactorEventLoop breaks MCP stdio
-    if _sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
-    async def _run_all_cases() -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = []
-        for case in cases:
-            callback_handler = (
-                create_case_callback(callback_handler_factory, case["eval_case_id"])
-                if callback_handler_factory is not None
-                else None
-            )
-            order = case.get("order")
-            order_id = order["order_id"] if order else case["order_id"]
-            condition = case["item_condition"]
-            config: dict[str, Any] = {"metadata": {"eval_case_id": case["eval_case_id"]}}
-            if callback_handler is not None:
-                config["callbacks"] = [callback_handler]
-
-            try:
-                actual_state = await ainvoke_return_request(
-                    order_id,
-                    condition,
-                    reference_date=dataset["reference_date"],
-                    session_id=case["eval_case_id"],
-                    config=config,
-                )
-                actual_decision, actual_reason, step_count = extract_result(actual_state)
-            except Exception as exc:
-                print(
-                    f"{case['eval_case_id']}: invocation failed: "
-                    f"{type(exc).__name__}: {exc}",
-                    file=sys.stderr,
-                )
-                actual_decision, actual_reason, step_count = None, None, None
-
-            expected = case["expected"]
-            scores = {
-                "decision_accuracy": int(actual_decision == expected["decision"]),
-                "reason_code_accuracy": int(actual_reason == expected["reason_code"]),
-                "db_state_verified": int(
-                    verify_db(db_path, case, actual_decision, actual_reason)
-                ),
-                "within_recursion_limit": int(
-                    isinstance(step_count, int) and step_count <= RECURSION_LIMIT
-                ),
-            }
-            result = {
-                "eval_case_id": case["eval_case_id"],
-                "expected_decision": expected["decision"],
-                "actual_decision": actual_decision,
-                "expected_reason_code": expected["reason_code"],
-                "actual_reason_code": actual_reason,
-                "step_count": step_count,
-                "scores": scores,
-            }
-            results.append(result)
-
-            if client is not None and callback_handler is not None:
-                try:
-                    push_scores(client, langfuse_trace_id(callback_handler), scores)
-                except Exception as exc:
-                    raise RuntimeError(
-                        f"Langfuse scoring failed for {case['eval_case_id']}: "
-                        f"{type(exc).__name__}: {exc}"
-                    ) from exc
-
-        return results
-
-    results = asyncio.run(_run_all_cases())
-
-    if client is not None:
-        flush = getattr(client, "flush", None)
-        if callable(flush):
-            try:
-                flush()
-            except Exception as exc:
-                raise RuntimeError(
-                    f"Langfuse score flush failed: {type(exc).__name__}: {exc}"
-                ) from exc
-
-    totals = {
-        name: sum(result["scores"][name] for result in results) for name in SCORE_NAMES
+    expected = case["expected"]
+    scores = {
+        "decision_accuracy": int(actual_decision == expected["decision"]),
+        "reason_code_accuracy": int(actual_reason == expected["reason_code"]),
+        "db_state_verified": int(verify_db(db_path, case, actual_decision, actual_reason)),
+        "within_recursion_limit": int(
+            isinstance(step_count, int) and step_count <= RECURSION_LIMIT
+        ),
     }
+    if client is not None and callback_handler is not None:
+        try:
+            push_scores(client, langfuse_trace_id(callback_handler), scores)
+        except _EVAL_ERRORS as exc:
+            raise RuntimeError(
+                f"Langfuse scoring failed for {case['eval_case_id']}: {type(exc).__name__}: {exc}"
+            ) from exc
+    return {
+        "eval_case_id": case["eval_case_id"],
+        "expected_decision": expected["decision"],
+        "actual_decision": actual_decision,
+        "expected_reason_code": expected["reason_code"],
+        "actual_reason_code": actual_reason,
+        "step_count": step_count,
+        "scores": scores,
+    }
+
+
+def _report_eval_results(results: list[dict[str, Any]], json_output: Path | None) -> int:
+    totals = {name: sum(result["scores"][name] for result in results) for name in SCORE_NAMES}
     count = len(results)
     print("Evaluation summary")
     for name in SCORE_NAMES:
-        print(f"  {name}: {totals[name]}/{count} ({totals[name] / count:.1%})")
+        ratio = totals[name] / count if count else 1.0
+        print(f"  {name}: {totals[name]}/{count} ({ratio:.1%})")
     print("\nCase results")
     for result in results:
         print(
@@ -405,19 +367,72 @@ def run(args: argparse.Namespace) -> int:
             f"db={result['scores']['db_state_verified']} "
             f"steps={result['step_count']}"
         )
-    if args.json_output:
-        args.json_output.parent.mkdir(parents=True, exist_ok=True)
-        args.json_output.write_text(
+    if json_output:
+        json_output.parent.mkdir(parents=True, exist_ok=True)
+        json_output.write_text(
             json.dumps({"summary": totals, "cases": results}, indent=2) + "\n",
             encoding="utf-8",
         )
     return int(any(total != count for total in totals.values()))
 
 
+def run(args: argparse.Namespace) -> int:
+    if args.max_calls < 1:
+        raise ValueError("--max-calls must be at least 1")
+    dataset = load_dataset(args.dataset)
+    cases = dataset["eval_cases"]
+    if len(cases) > args.max_calls:
+        raise RuntimeError(
+            f"Evaluation budget exceeded: {len(cases)} cases > --max-calls={args.max_calls}"
+        )
+    db_path = args.db_path.resolve()
+    os.environ["SQLITE_DB_PATH"] = str(db_path)
+    load_invoker()
+    client, callback_handler_factory = maybe_create_langfuse(args)
+    reset_database(db_path, cases)
+
+    import asyncio
+    import sys as _sys
+
+    from src.agent.graph import ainvoke_return_request
+
+    if _sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+    async def _run_all_cases() -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for case in cases:
+            results.append(
+                await _evaluate_single_case(
+                    case,
+                    invoker=ainvoke_return_request,
+                    reference_date=dataset["reference_date"],
+                    db_path=db_path,
+                    client=client,
+                    callback_handler_factory=callback_handler_factory,
+                )
+            )
+        return results
+
+    results = asyncio.run(_run_all_cases())
+    if client is not None and callable(getattr(client, "flush", None)):
+        try:
+            client.flush()
+        except _EVAL_ERRORS as exc:
+            raise RuntimeError(f"Langfuse score flush failed: {type(exc).__name__}: {exc}") from exc
+    return _report_eval_results(results, args.json_output)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--db-path", type=Path, default=DEFAULT_DB)
+    parser.add_argument(
+        "--max-calls",
+        type=int,
+        default=50,
+        help="Maximum evaluation invocations allowed in one run (budget guard).",
+    )
     parser.add_argument(
         "--langfuse",
         action="store_true",

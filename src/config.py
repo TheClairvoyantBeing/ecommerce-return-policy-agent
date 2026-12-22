@@ -7,6 +7,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,7 +77,7 @@ def get_settings() -> Settings:
     )
 
 
-def build_chat_model():
+def build_chat_model() -> Any:
     """Return a chat model for the configured LLM_PROVIDER.
 
     Default provider is ``ollama`` (fully local, no extra install needed).
@@ -143,7 +144,8 @@ def create_langfuse_callback(
     except Exception as error:
         raise RuntimeError("Could not initialize the Langfuse SDK client.") from error
 
-    return CallbackHandler(public_key=settings.langfuse_public_key)
+    callback: object = CallbackHandler(public_key=settings.langfuse_public_key)
+    return callback
 
 
 __all__ = [

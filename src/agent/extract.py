@@ -69,11 +69,14 @@ def _parse_extraction_content(content: Any) -> dict[str, Any]:
             clean = re.sub(r"^```[a-z]*\n?", "", clean)
             clean = re.sub(r"\n?```$", "", clean.strip())
         try:
-            return json.loads(clean)
+            parsed: Any = json.loads(clean)
         except json.JSONDecodeError as error:
             raise ExtractionValidationError(
                 "LLM response did not contain valid structured extraction JSON."
             ) from error
+        if not isinstance(parsed, dict):
+            raise ExtractionValidationError("LLM response JSON must be an object.")
+        return parsed
     raise ExtractionValidationError(
         "LLM response did not contain a JSON object or JSON string."
     )
@@ -120,13 +123,14 @@ async def _ollama_extract_request(
     try:
         model = model_builder()
         if provider == "gemini":
-            from pydantic import BaseModel as _BaseModel
+            from pydantic import create_model
 
-            class _Extraction(_BaseModel):
-                order_id: str = ""
-                item_condition: str = ""
-
-            structured = model.with_structured_output(_Extraction)
+            extraction_model = create_model(
+                "_Extraction",
+                order_id=(str, ""),
+                item_condition=(str, ""),
+            )
+            structured = model.with_structured_output(extraction_model)
             result_obj = await structured.ainvoke(messages, config=run_config)
             extracted = {
                 "order_id": result_obj.order_id,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import date
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from src.agent.decode import _find_tool
@@ -32,7 +32,7 @@ async def build_compiled_graph(
         ) from error
 
     settings = settings_getter()
-    servers = {
+    servers: dict[str, Any] = {
         "sqlite": {
             "command": settings.sqlite_server_command,
             "args": [
@@ -50,7 +50,7 @@ async def build_compiled_graph(
             "transport": "stdio",
         },
     }
-    client = MultiServerMCPClient(servers)
+    client = MultiServerMCPClient(cast(Any, servers))
     tools = await client.get_tools()
     allowed_tools = [tool for tool in tools if tool.name in ACTIVE_TOOL_NAMES]
     if len(allowed_tools) != 3 or {tool.name for tool in allowed_tools} != ACTIVE_TOOL_NAMES:
@@ -172,7 +172,8 @@ async def run_return_request(
     ]
     result["langfuse_tags"] = final_tags
     result["langfuse_metadata"] = final_metadata
-    return result
+    result_state: ReturnAgentState = result
+    return result_state
 
 
 __all__ = [

@@ -71,17 +71,28 @@ class PolicyPersistenceTests(unittest.TestCase):
             }
 
         self.assertEqual(len(SEED_ORDERS), 14)
-        # default seeds synthetic (14) + olist (10) + databasesample (150) = 174
-        # accept any count >= 24 (the original synthetic+olist minimum)
-        self.assertGreaterEqual(len(orders), 24)
+        # default seeds synthetic (14) + databasesample (150) = 164
+        self.assertGreaterEqual(len(orders), 14)
         self.assertIn(("ORD-1010", None, "USD"), orders)
-        self.assertIn(("OLIST-0001", "2026-11-19", "BRL"), orders)
         self.assertIn("currency", ticket_columns)
         self.assertIn("refund_amount", ticket_columns)
         self.assertIn("created_at", ticket_columns)
         self.assertNotIn(("ORD-9999", None, "USD"), orders)
 
     def test_currency_is_preserved_in_policy_and_ticket(self):
+        with closing(sqlite3.connect(self.database_path)) as connection, connection:
+            connection.execute(
+                """
+                INSERT INTO orders (
+                    order_id, customer_id, product_name, category, order_amount,
+                    currency, delivery_date, order_status, customer_return_count_90d, dataset
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "BRL-TEST-0001", "CUST-BRL", "Cotton Shirt", "apparel",
+                    65.35, "BRL", "2026-11-19", "delivered", 0, "synthetic",
+                ),
+            )
         result = _call_tool(
             mcp_server.verify_return_policy,
             True,
@@ -95,7 +106,7 @@ class PolicyPersistenceTests(unittest.TestCase):
         )
         ticket = _call_tool(
             mcp_server.log_ticket_decision,
-            "OLIST-0001",
+            "BRL-TEST-0001",
             "approved",
             "ELIGIBLE_STANDARD_RETURN",
             0,
@@ -104,7 +115,7 @@ class PolicyPersistenceTests(unittest.TestCase):
 
         with closing(sqlite3.connect(self.database_path)) as connection, connection:
             stored_currency = connection.execute(
-                "SELECT currency FROM refund_tickets WHERE order_id = 'OLIST-0001'"
+                "SELECT currency FROM refund_tickets WHERE order_id = 'BRL-TEST-0001'"
             ).fetchone()[0]
 
         self.assertTrue(result["eligible"])

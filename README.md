@@ -244,8 +244,10 @@ Case results
 | Suite | Scope | Cases | Passed | Accuracy / Notes |
 | :--- | :--- | :---: | :---: | :--- |
 | `tests.test_graph_reliability` | Offline graph, decoding, extraction & Langfuse contracts | 15 | 15 | 100% pass (no live LLM keys required) |
-| `pytest` full suite | Policy, persistence, graph reliability, and Langfuse tests | 23 | 23 | 100% pass after fixes |
-| `eval/run_eval.py` harness | 14 synthetic USD fixtures + missing-order edge case | 15 | 15 | 100.0% decision · reason code · DB state · recursion limit |
+| `tests.test_policy_persistence` | Policy rules, currency validation & SQLite audit persistence | 7 | 7 | 100% pass (USD/BRL preserved, WAL enabled) |
+| `tests.test_adversarial_eval` | Injection, typos, paraphrases, condition spoofing, UTC skew, item/depth caps, budget guard | 28+ | All | **0% unauthorized refunds (`$0.00`)** |
+| `eval/test_run_eval.py` | Langfuse env normalization tests | 3 | 3 | 100% pass |
+| `eval/run_eval.py` harness | 14 synthetic USD fixtures + missing-order edge case (`--max-calls` guarded) | 15 | 15 | 100.0% decision · reason code · DB state · recursion limit |
 | `databasesample.com` CC0 fixture | Real clothing-return reason codes (`DS-0001`–`DS-0150`) | 150 | — | Interactive app dataset (manual/live LLM smoke tested) |
 
 ## Troubleshooting — issues encountered during development

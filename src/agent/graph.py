@@ -14,6 +14,7 @@ from src.agent.build import (
 from src.agent.decode import (
     _ORDER_ID_PATTERN,
     MAX_DECODE_DEPTH,
+    MAX_DECODE_ITEMS,
     _decode_result,
     _find_tool,
     _first_order_row,
@@ -42,9 +43,39 @@ from src.agent.nodes import (
 from src.config import build_chat_model, create_langfuse_callback, get_settings
 from src.prompts import PROMPT_VERSION
 
-_compiled_graph: Any | None = None
-_mcp_client: Any | None = None
-_graph_lock = asyncio.Lock()
+
+class GraphRuntime:
+    """Encapsulated holder for the process-local compiled graph and MCP client."""
+
+    def __init__(self) -> None:
+        self._compiled_graph: Any | None = None
+        self._mcp_client: Any | None = None
+        self._lock = asyncio.Lock()
+
+    @property
+    def compiled_graph(self) -> Any | None:
+        return self._compiled_graph
+
+    @property
+    def mcp_client(self) -> Any | None:
+        return self._mcp_client
+
+    async def get_graph(self) -> Any:
+        """Initialize the compiled graph and MCP client lazily once."""
+        if self._compiled_graph is not None:
+            return self._compiled_graph
+        async with self._lock:
+            if self._compiled_graph is None:
+                self._compiled_graph, self._mcp_client = await _build_compiled_graph()
+        return self._compiled_graph
+
+    def reset(self) -> None:
+        """Clear cached runtime handles (useful for tests or clean reloads)."""
+        self._compiled_graph = None
+        self._mcp_client = None
+
+
+_runtime = GraphRuntime()
 
 
 async def aextract_return_request(
@@ -80,12 +111,7 @@ async def _build_compiled_graph() -> tuple[Any, Any]:
 
 async def get_graph() -> Any:
     """Get the process-local compiled graph, initializing its MCP clients once."""
-    global _compiled_graph, _mcp_client
-    if _compiled_graph is None:
-        async with _graph_lock:
-            if _compiled_graph is None:
-                _compiled_graph, _mcp_client = await _build_compiled_graph()
-    return _compiled_graph
+    return await _runtime.get_graph()
 
 
 async def ainvoke_return_request(
@@ -134,7 +160,9 @@ __all__ = [
     "ALLOWED_ITEM_CONDITIONS",
     "DecisionAuditError",
     "ExtractionValidationError",
+    "GraphRuntime",
     "MAX_DECODE_DEPTH",
+    "MAX_DECODE_ITEMS",
     "OllamaRequestError",
     "PROMPT_VERSION",
     "RECURSION_LIMIT",

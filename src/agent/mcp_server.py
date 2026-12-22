@@ -23,23 +23,24 @@ RETURN_WINDOWS = {
     "final_sale": 0,
     "digital_gift_card": 0,
 }
-NON_RETURNABLE_CATEGORIES = {"perishable", "final_sale", "digital_gift_card"}
-ACCEPTED_CONDITIONS = {
-    "unopened",
-    "defective",
-    "wrong_item",
-    "damaged_in_transit",
-}
-REASON_CODES = {
-    "ELIGIBLE_STANDARD_RETURN",
-    "ORDER_NOT_FOUND",
-    "INVALID_ORDER_STATUS",
-    "NON_RETURNABLE_CATEGORY",
-    "RETURN_WINDOW_EXPIRED",
-    "HIGH_VALUE_THRESHOLD_EXCEEDED",
-    "CONDITION_REQUIRES_INSPECTION",
-    "HIGH_RETURN_FREQUENCY_RISK",
-}
+NON_RETURNABLE_CATEGORIES = frozenset({"perishable", "final_sale", "digital_gift_card"})
+ACCEPTED_CONDITIONS = frozenset(
+    {"unopened", "defective", "wrong_item", "damaged_in_transit"}
+)
+SUPPORTED_CURRENCIES = frozenset({"USD", "BRL"})
+REASON_CODES = frozenset(
+    {
+        "ELIGIBLE_STANDARD_RETURN",
+        "ORDER_NOT_FOUND",
+        "INVALID_ORDER_STATUS",
+        "NON_RETURNABLE_CATEGORY",
+        "RETURN_WINDOW_EXPIRED",
+        "HIGH_VALUE_THRESHOLD_EXCEEDED",
+        "CONDITION_REQUIRES_INSPECTION",
+        "HIGH_RETURN_FREQUENCY_RISK",
+    }
+)
+SQLITE_BUSY_TIMEOUT_MS = 5000
 
 try:
     from fastmcp import FastMCP
@@ -52,8 +53,8 @@ except ImportError:  # Keep the deterministic layer importable for stdlib-only t
         def __init__(self, name: str) -> None:
             self.name = name
 
-        def tool(self):
-            def decorate(function):
+        def tool(self) -> Any:
+            def decorate(function: Any) -> Any:
                 return function
 
             return decorate
@@ -64,7 +65,16 @@ else:
 mcp = FastMCP("ecommerce-return-agent")
 
 
+def _connect_wal(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path, timeout=SQLITE_BUSY_TIMEOUT_MS / 1000.0)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS};")
+    return conn
+
+
 def _result(eligible: bool, reason_code: str, policy_notes: str) -> dict[str, Any]:
+    if reason_code not in REASON_CODES:
+        raise ValueError(f"Unsupported reason_code: {reason_code!r}")
     return {
         "eligible": eligible,
         "recommended_decision": "approved" if eligible else "escalated",
@@ -77,9 +87,13 @@ def _is_valid_amount(value: Any) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     try:
-        return math.isfinite(float(value)) and value >= 0
+        return math.isfinite(float(value)) and float(value) >= 0.0
     except (OverflowError, ValueError):
         return False
+
+
+def _is_non_negative_int(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value >= 0
 
 
 @dataclass(frozen=True)
@@ -93,67 +107,60 @@ class PolicyInput:
     days_since_delivery: int | None = 0
     item_condition: str | None = ""
     customer_return_count_90d: int | None = 0
+    currency: str | None = "USD"
 
 
-def evaluate_policy(policy: PolicyInput) -> dict[str, Any]:
-    """Evaluate the documented return policy from a PolicyInput dataclass."""
+def _check_order_eligibility(policy: PolicyInput) -> dict[str, Any] | None:
     if policy.order_found is not True:
         return _result(False, "ORDER_NOT_FOUND", "No unique matching order was found.")
-
     if policy.order_status != "delivered":
         return _result(
-            False,
-            "INVALID_ORDER_STATUS",
-            "Only delivered orders can be considered for a return.",
+            False, "INVALID_ORDER_STATUS", "Only delivered orders can be considered for a return."
         )
-
     if not isinstance(policy.category, str) or policy.category not in RETURN_WINDOWS:
         return _result(
             False,
             "INVALID_ORDER_STATUS",
             "Order category is missing or unrecognized; escalate for review.",
         )
-
     if policy.category in NON_RETURNABLE_CATEGORIES:
         return _result(
             False,
             "NON_RETURNABLE_CATEGORY",
             f"Returns are not accepted for category '{policy.category}'.",
         )
-
-    if not _is_valid_amount(policy.order_amount):
+    if not isinstance(policy.currency, str) or policy.currency not in SUPPORTED_CURRENCIES:
         return _result(
             False,
             "INVALID_ORDER_STATUS",
-            "Order amount is missing or invalid; escalate for review.",
+            "Order currency is missing or unsupported; escalate for review.",
         )
+    return None
 
-    if (
-        isinstance(policy.days_since_delivery, bool)
-        or not isinstance(policy.days_since_delivery, int)
-        or policy.days_since_delivery < 0
-    ):
+
+def _check_thresholds_and_condition(policy: PolicyInput) -> dict[str, Any] | None:
+    amount = policy.order_amount
+    if not _is_valid_amount(amount) or amount is None:
         return _result(
-            False,
-            "INVALID_ORDER_STATUS",
-            "Delivery age is missing or invalid; escalate for review.",
+            False, "INVALID_ORDER_STATUS", "Order amount is missing or invalid; escalate."
         )
-
-    if policy.days_since_delivery > RETURN_WINDOWS[policy.category]:
+    days = policy.days_since_delivery
+    if not _is_non_negative_int(days) or days is None:
+        return _result(
+            False, "INVALID_ORDER_STATUS", "Delivery age is missing or invalid; escalate."
+        )
+    category = policy.category or ""
+    window = RETURN_WINDOWS[category]
+    if days > window:
         return _result(
             False,
             "RETURN_WINDOW_EXPIRED",
-            f"Return window is {RETURN_WINDOWS[policy.category]} days; order is "
-            f"{policy.days_since_delivery} days past delivery.",
+            f"Return window is {window} days; order is {days} days past delivery.",
         )
-
-    if float(policy.order_amount) > 200.00:
+    if float(amount) > 200.00:
         return _result(
-            False,
-            "HIGH_VALUE_THRESHOLD_EXCEEDED",
-            "Orders above $200.00 require human review.",
+            False, "HIGH_VALUE_THRESHOLD_EXCEEDED", "Orders above $200.00 require human review."
         )
-
     if (
         not isinstance(policy.item_condition, str)
         or policy.item_condition not in ACCEPTED_CONDITIONS
@@ -163,25 +170,32 @@ def evaluate_policy(policy: PolicyInput) -> dict[str, Any]:
             "CONDITION_REQUIRES_INSPECTION",
             "Item condition is missing, unsupported, or requires manual inspection.",
         )
+    return None
 
-    if (
-        isinstance(policy.customer_return_count_90d, bool)
-        or not isinstance(policy.customer_return_count_90d, int)
-        or policy.customer_return_count_90d < 0
-    ):
+
+def evaluate_policy(policy: PolicyInput) -> dict[str, Any]:
+    """Evaluate the documented return policy from a PolicyInput dataclass."""
+    order_failure = _check_order_eligibility(policy)
+    if order_failure is not None:
+        return order_failure
+
+    threshold_failure = _check_thresholds_and_condition(policy)
+    if threshold_failure is not None:
+        return threshold_failure
+
+    return_count = policy.customer_return_count_90d
+    if not _is_non_negative_int(return_count) or return_count is None:
         return _result(
             False,
             "INVALID_ORDER_STATUS",
             "Customer return history is missing or invalid; escalate for review.",
         )
-
-    if policy.customer_return_count_90d >= 3:
+    if return_count >= 3:
         return _result(
             False,
             "HIGH_RETURN_FREQUENCY_RISK",
             "Three or more returns in 90 days require human review.",
         )
-
     return _result(
         True,
         "ELIGIBLE_STANDARD_RETURN",
@@ -198,12 +212,9 @@ def verify_return_policy(
     days_since_delivery: int | None = 0,
     item_condition: str | None = "",
     customer_return_count_90d: int | None = 0,
+    currency: str | None = "USD",
 ) -> dict[str, Any]:
-    """Evaluate the documented return policy without relying on an LLM.
-
-    Accepts either a :class:`PolicyInput` dataclass or individual fields for
-    backward compatibility with MCP tool callers.
-    """
+    """Evaluate the documented return policy without relying on an LLM."""
     if isinstance(order_found, PolicyInput):
         return evaluate_policy(order_found)
     return evaluate_policy(
@@ -215,6 +226,7 @@ def verify_return_policy(
             days_since_delivery=days_since_delivery,
             item_condition=item_condition,
             customer_return_count_90d=customer_return_count_90d,
+            currency=currency,
         )
     )
 
@@ -222,6 +234,28 @@ def verify_return_policy(
 def _ticket_database_path() -> Path:
     """Resolve the database path on each call so env configuration remains usable."""
     return resolve_db_path(os.getenv("SQLITE_DB_PATH"))
+
+
+def _resolve_ticket_outcome(
+    rows: list[tuple[Any, ...]],
+    decision: Literal["approved", "escalated"],
+    reason_code: str,
+) -> tuple[Literal["approved", "escalated"], str, float, str]:
+    final_reason = reason_code if reason_code in REASON_CODES else "INVALID_ORDER_STATUS"
+    order_currency = (
+        str(rows[0][1]) if len(rows) == 1 and isinstance(rows[0][1], str) else "USD"
+    )
+    if decision != "approved":
+        return "escalated", final_reason, 0.0, order_currency
+    if len(rows) != 1:
+        return "escalated", "ORDER_NOT_FOUND", 0.0, order_currency
+    order_amount = rows[0][0]
+    if not _is_valid_amount(order_amount) or final_reason != "ELIGIBLE_STANDARD_RETURN":
+        return "escalated", "INVALID_ORDER_STATUS", 0.0, order_currency
+    refund_amount = float(order_amount)
+    if refund_amount < 0.0:
+        raise ValueError("final_refund_amount must be non-negative")
+    return "approved", final_reason, refund_amount, order_currency
 
 
 @mcp.tool()
@@ -237,35 +271,21 @@ def log_ticket_decision(
         raise ValueError("order_id must be a non-empty string")
     if not isinstance(decision, str) or decision not in {"approved", "escalated"}:
         raise ValueError("decision must be 'approved' or 'escalated'")
+    del refund_amount  # Refund amount is derived solely from SQLite order row.
 
-    final_decision = decision
-    final_reason_code = (
-        reason_code
-        if isinstance(reason_code, str) and reason_code in REASON_CODES
-        else "INVALID_ORDER_STATUS"
-    )
-    final_refund_amount = 0.0
     db_path = initialize_database(_ticket_database_path())
-
-    with closing(sqlite3.connect(db_path)) as connection, connection:
+    with closing(_connect_wal(db_path)) as connection, connection:
         rows = connection.execute(
-            "SELECT order_amount FROM orders WHERE order_id = ? LIMIT 2",
+            "SELECT order_amount, currency FROM orders WHERE order_id = ? LIMIT 2",
             (order_id,),
         ).fetchall()
-        if decision == "approved":
-            if len(rows) != 1:
-                final_decision = "escalated"
-                final_reason_code = "ORDER_NOT_FOUND"
-            else:
-                order_amount = rows[0][0]
-                if not _is_valid_amount(order_amount):
-                    final_decision = "escalated"
-                    final_reason_code = "INVALID_ORDER_STATUS"
-                elif final_reason_code != "ELIGIBLE_STANDARD_RETURN":
-                    final_decision = "escalated"
-                    final_reason_code = "INVALID_ORDER_STATUS"
-                else:
-                    final_refund_amount = float(order_amount)
+        final_decision, final_reason_code, final_refund_amount, currency = (
+            _resolve_ticket_outcome(rows, decision, reason_code)
+        )
+        if final_refund_amount < 0.0:
+            raise ValueError("final_refund_amount must be non-negative")
+        if final_reason_code not in REASON_CODES:
+            raise ValueError(f"Invalid reason code: {final_reason_code!r}")
 
         ticket_id = str(uuid.uuid4())
         created_at = datetime.now(UTC).isoformat()
@@ -273,8 +293,8 @@ def log_ticket_decision(
             """
             INSERT INTO refund_tickets (
                 ticket_id, order_id, decision, reason_code, refund_amount,
-                explanation, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                currency, explanation, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 ticket_id,
@@ -282,16 +302,13 @@ def log_ticket_decision(
                 final_decision,
                 final_reason_code,
                 final_refund_amount,
+                currency,
                 str(explanation),
                 created_at,
             ),
         )
 
-    return {
-        "ticket_id": ticket_id,
-        "status": "logged",
-        "decision": final_decision,
-    }
+    return {"ticket_id": ticket_id, "status": "logged", "decision": final_decision}
 
 
 if __name__ == "__main__":
